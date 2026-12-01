@@ -3,6 +3,12 @@ name: Update MacroDrive
 on:
   workflow_dispatch:
 
+# Never run two updates against the database at once. A new run waits
+# for the current one to finish instead of processing the same articles.
+concurrency:
+  group: macrodrive-update
+  cancel-in-progress: false
+
 jobs:
   update:
     runs-on: ubuntu-latest

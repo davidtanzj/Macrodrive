@@ -9,10 +9,12 @@ from relevance import (
 
 from database import (
     create_database,
-    save_category,
-    link_article_to_category,
     clear_classifications,
-    get_unclassified_articles
+    get_unclassified_articles,
+    get_label_ids,
+    ensure_label_id,
+    save_article_labels,
+    save_relevance_batch
 )
 
 
@@ -57,37 +59,31 @@ def get_articles():
     return get_unclassified_articles()
 
 
-def save_relevance(
-    article_id,
-    relevant,
-    score,
-    connection=None
+BATCH_SIZE = 50
+
+
+def flush_batch(
+    connection,
+    relevance_rows,
+    category_rows,
+    done,
+    total
 ):
 
-    owns_connection = connection is None
+    # Relevance and themes for a batch go in one transaction, so a run
+    # that is cancelled partway keeps every finished batch and the next
+    # run picks up the rest (they still have macro_relevant IS NULL).
+    save_relevance_batch(connection, relevance_rows)
+    save_article_labels(connection, "categories", category_rows)
+    connection.commit()
 
-    if owns_connection:
-        connection = connect_database()
+    relevance_rows.clear()
+    category_rows.clear()
 
-    cursor = connection.cursor()
-
-    cursor.execute("""
-        UPDATE articles
-
-        SET
-            macro_relevant = ?,
-            relevance_score = ?
-
-        WHERE id = ?
-    """, (
-        1 if relevant else 0,
-        score,
-        article_id
-    ))
-
-    if owns_connection:
-        connection.commit()
-        connection.close()
+    print(
+        f"Saved progress: {done}/{total}",
+        flush=True
+    )
 
 
 def process_articles():
@@ -108,131 +104,118 @@ def process_articles():
         f"{len(articles)} NEW/UNCLASSIFIED articles...\n"
     )
 
-    relevance_connection = connect_database()
+    connection = connect_database()
 
-    for index, article in enumerate(
-        articles,
-        start=1
-    ):
+    category_ids = get_label_ids(connection, "categories")
 
-        article_id = article[0]
-        source = article[1]
-        title = article[2]
-        url = article[3]
-        body_text = article[4] or ""
+    relevance_rows = []
+    category_rows = []
 
-        print("=" * 70)
+    try:
 
-        print(
-            f"ARTICLE {article_id}"
-        )
+        for index, article in enumerate(
+            articles,
+            start=1
+        ):
 
-        print(
-            f"Source: {source}"
-        )
+            article_id = article[0]
+            source = article[1]
+            title = article[2]
+            body_text = article[4] or ""
 
-        print(
-            f"Title: {title}"
-        )
+            print("=" * 70)
+            print(f"ARTICLE {article_id}")
+            print(f"Source: {source}")
+            print(f"Title: {title}")
 
-        # ------------------------------------
-        # RELEVANCE
-        # ------------------------------------
+            # ------------------------------------
+            # RELEVANCE
+            # ------------------------------------
 
-        relevance = calculate_relevance(
-            title,
-            body_text
-        )
-
-        save_relevance(
-            article_id,
-            relevance["relevant"],
-            relevance["score"],
-            connection=relevance_connection
-        )
-
-        if index % 50 == 0:
-            relevance_connection.commit()
-            print(
-                f"Database progress: "
-                f"{index}/{len(articles)}",
-                flush=True
+            relevance = calculate_relevance(
+                title,
+                body_text
             )
 
-        if not relevance["relevant"]:
+            relevance_rows.append((
+                article_id,
+                relevance["relevant"],
+                relevance["score"]
+            ))
 
-            irrelevant_count += 1
+            if not relevance["relevant"]:
 
-            print(
-                "Status: NOT MACRO RELEVANT"
+                irrelevant_count += 1
+
+                print("Status: NOT MACRO RELEVANT")
+                print(f"Relevance score: {relevance['score']}")
+
+            else:
+
+                relevant_count += 1
+
+                print("Status: MACRO RELEVANT")
+                print(f"Relevance score: {relevance['score']}")
+
+                # ------------------------------------
+                # CLASSIFICATION
+                # ------------------------------------
+
+                results = classify_article(
+                    title,
+                    body_text
+                )
+
+                if not results:
+
+                    unclassified_relevant += 1
+
+                    print("Topics: None detected")
+
+                else:
+
+                    classified_count += 1
+
+                    print("Topics:")
+
+                    for result in results:
+
+                        category = result["category"]
+                        score = result["score"]
+
+                        print(f"  - {category} (score: {score})")
+
+                        category_rows.append((
+                            article_id,
+                            ensure_label_id(
+                                connection,
+                                "categories",
+                                category,
+                                category_ids
+                            ),
+                            score
+                        ))
+
+            if index % BATCH_SIZE == 0:
+                flush_batch(
+                    connection,
+                    relevance_rows,
+                    category_rows,
+                    index,
+                    len(articles)
+                )
+
+        if relevance_rows:
+            flush_batch(
+                connection,
+                relevance_rows,
+                category_rows,
+                len(articles),
+                len(articles)
             )
 
-            print(
-                f"Relevance score: "
-                f"{relevance['score']}"
-            )
-
-            continue
-
-        relevant_count += 1
-
-        print(
-            "Status: MACRO RELEVANT"
-        )
-
-        print(
-            f"Relevance score: "
-            f"{relevance['score']}"
-        )
-
-        # ------------------------------------
-        # CLASSIFICATION
-        # ------------------------------------
-
-        results = classify_article(
-            title,
-            body_text
-        )
-
-        if not results:
-
-            unclassified_relevant += 1
-
-            print(
-                "Topics: None detected"
-            )
-
-            continue
-
-        classified_count += 1
-
-        print("Topics:")
-
-        for result in results:
-
-            category = (
-                result["category"]
-            )
-
-            score = result["score"]
-
-            print(
-                f"  - {category} "
-                f"(score: {score})"
-            )
-
-            save_category(
-                category
-            )
-
-            link_article_to_category(
-                url,
-                category,
-                score
-            )
-
-    relevance_connection.commit()
-    relevance_connection.close()
+    finally:
+        connection.close()
 
     print()
     print("=" * 70)

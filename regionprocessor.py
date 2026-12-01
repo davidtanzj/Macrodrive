@@ -1,24 +1,39 @@
-import sqlite3
 from db import connect_database
 
 from regiondetector import detect_regions
 
 from database import (
     create_database,
-    save_region,
-    link_article_to_region,
     clear_regions,
     get_unprocessed_region_articles,
-    mark_region_processed
+    get_label_ids,
+    ensure_label_id,
+    save_article_labels,
+    mark_regions_processed
 )
 
 
-DATABASE_NAME = "Macrodrive.db"
+BATCH_SIZE = 50
 
 
 def get_articles():
 
     return get_unprocessed_region_articles()
+
+
+def flush_batch(connection, region_rows, processed_ids, done, total):
+
+    # Region links and the "processed" flag for a batch go in one
+    # transaction, so a cancelled run keeps every finished batch and
+    # the next run picks up the articles that are still unprocessed.
+    save_article_labels(connection, "regions", region_rows)
+    mark_regions_processed(connection, processed_ids)
+    connection.commit()
+
+    region_rows.clear()
+    processed_ids.clear()
+
+    print(f"Saved progress: {done}/{total}", flush=True)
 
 
 def process_regions():
@@ -37,64 +52,84 @@ def process_regions():
     articles_with_regions = 0
     articles_without_regions = 0
 
-    # Process each article
-    for article in articles:
+    connection = connect_database()
 
-        article_id = article[0]
-        source = article[1]
-        title = article[2]
-        url = article[3]
-        body_text = article[4] or ""
+    region_ids = get_label_ids(connection, "regions")
 
-        # Detect regions
-        regions = detect_regions(
-            title,
-            body_text
-        )
+    region_rows = []
+    processed_ids = []
 
-        print("----------------------------------------")
-        print(f"ID: {article_id}")
-        print(f"Source: {source}")
-        print(f"Title: {title}")
+    try:
 
-        # No region detected
-        if not regions:
+        for index, article in enumerate(articles, start=1):
 
+            article_id = article[0]
+            source = article[1]
+            title = article[2]
+            body_text = article[4] or ""
+
+            # Detect regions
+            regions = detect_regions(
+                title,
+                body_text
+            )
+
+            print("----------------------------------------")
+            print(f"ID: {article_id}")
+            print(f"Source: {source}")
+            print(f"Title: {title}")
             print("Regions:")
-            print("  - None")
 
-            articles_without_regions += 1
+            if not regions:
 
-            mark_region_processed(article_id)
+                print("  - None")
 
-            continue
+                articles_without_regions += 1
 
-        # At least one region detected
-        articles_with_regions += 1
+            else:
 
-        print("Regions:")
+                articles_with_regions += 1
 
-        for result in regions:
+                for result in regions:
 
-            region = result["region"]
-            score = result["score"]
+                    region = result["region"]
+                    score = result["score"]
 
-            print(
-                f"  - {region} "
-                f"(score: {score})"
+                    print(f"  - {region} (score: {score})")
+
+                    region_rows.append((
+                        article_id,
+                        ensure_label_id(
+                            connection,
+                            "regions",
+                            region,
+                            region_ids
+                        ),
+                        score
+                    ))
+
+            processed_ids.append(article_id)
+
+            if index % BATCH_SIZE == 0:
+                flush_batch(
+                    connection,
+                    region_rows,
+                    processed_ids,
+                    index,
+                    len(articles)
+                )
+
+        if processed_ids:
+            flush_batch(
+                connection,
+                region_rows,
+                processed_ids,
+                len(articles),
+                len(articles)
             )
 
-            # Make sure region exists
-            save_region(region)
-
-            # Connect article to region
-            link_article_to_region(
-                url,
-                region,
-                score
-            )
-
-        mark_region_processed(article_id)
+    finally:
+        connection.close()
 
     # Final report
     print("\n========================================")
@@ -115,4 +150,6 @@ def process_regions():
     print("========================================")
 
 
-process_regions()
+if __name__ == "__main__":
+
+    process_regions()
