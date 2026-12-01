@@ -6,6 +6,7 @@ from macrocalendar import (
 
 import sqlite3
 import threading
+import time
 
 from db import connect_database, using_postgres
 import re
@@ -275,16 +276,19 @@ def get_filter_options():
 
 
 # ============================================================
-# ARTICLE CATEGORIES
+# ARTICLE CATEGORIES AND REGIONS
 # ============================================================
+# Looked up for a whole list of articles at once. Asking per article
+# meant two queries for every article on the page (about 8,000 for the
+# home page), which made each load take ~19 seconds and kept the Neon
+# compute busy.
 
-def get_article_categories(
-    cursor,
-    article_id
-):
+LABEL_LOOKUP_CHUNK = 900
 
-    cursor.execute("""
+LABEL_QUERIES = {
+    "categories": """
         SELECT
+            article_categories.article_id,
             categories.name
 
         FROM article_categories
@@ -294,32 +298,15 @@ def get_article_categories(
             = article_categories.category_id
 
         WHERE
-            article_categories.article_id = ?
+            article_categories.article_id IN ({placeholders})
 
         ORDER BY
+            article_categories.article_id,
             article_categories.score DESC
-    """, (
-        article_id,
-    ))
-
-
-    return [
-        row["name"]
-        for row in cursor.fetchall()
-    ]
-
-
-# ============================================================
-# ARTICLE REGIONS
-# ============================================================
-
-def get_article_regions(
-    cursor,
-    article_id
-):
-
-    cursor.execute("""
+    """,
+    "regions": """
         SELECT
+            article_regions.article_id,
             regions.name
 
         FROM article_regions
@@ -329,19 +316,63 @@ def get_article_regions(
             = article_regions.region_id
 
         WHERE
-            article_regions.article_id = ?
+            article_regions.article_id IN ({placeholders})
 
         ORDER BY
+            article_regions.article_id,
             article_regions.score DESC
-    """, (
-        article_id,
-    ))
+    """,
+}
 
 
-    return [
-        row["name"]
-        for row in cursor.fetchall()
-    ]
+def get_article_labels(
+    cursor,
+    article_ids
+):
+    """Return ({id: [categories]}, {id: [regions]}), highest score first."""
+
+    labels = {
+        kind: {
+            article_id: []
+            for article_id in article_ids
+        }
+        for kind in LABEL_QUERIES
+    }
+
+    article_ids = list(article_ids)
+
+    for start in range(
+        0,
+        len(article_ids),
+        LABEL_LOOKUP_CHUNK
+    ):
+
+        chunk = article_ids[
+            start:start + LABEL_LOOKUP_CHUNK
+        ]
+
+        placeholders = ", ".join(
+            ["?"] * len(chunk)
+        )
+
+        for kind, query in LABEL_QUERIES.items():
+
+            cursor.execute(
+                query.format(
+                    placeholders=placeholders
+                ),
+                chunk
+            )
+
+            for row in cursor.fetchall():
+                labels[kind][row[0]].append(
+                    row[1]
+                )
+
+    return (
+        labels["categories"],
+        labels["regions"]
+    )
 
 
 # ============================================================
@@ -349,28 +380,13 @@ def get_article_regions(
 # ============================================================
 
 def build_article(
-    cursor,
     row,
+    categories,
+    regions,
     search_score=None
 ):
 
     article_id = row["id"]
-
-
-    categories = (
-        get_article_categories(
-            cursor,
-            article_id
-        )
-    )
-
-
-    regions = (
-        get_article_regions(
-            cursor,
-            article_id
-        )
-    )
 
 
     # body_text is deliberately not selected by the browse query (it is the
@@ -513,11 +529,18 @@ def get_browse_articles():
     rows = cursor.fetchall()
 
 
+    categories, regions = get_article_labels(
+        cursor,
+        [row["id"] for row in rows]
+    )
+
+
     articles = [
 
         build_article(
-            cursor,
-            row
+            row,
+            categories[row["id"]],
+            regions[row["id"]]
         )
 
         for row in rows
@@ -752,6 +775,12 @@ def search_articles(
     rows = cursor.fetchall()
 
 
+    all_categories, all_regions = get_article_labels(
+        cursor,
+        [row["id"] for row in rows]
+    )
+
+
     results = []
 
 
@@ -760,21 +789,9 @@ def search_articles(
 
         article_id = row["id"]
 
+        categories = all_categories[article_id]
 
-        categories = (
-            get_article_categories(
-                cursor,
-                article_id
-            )
-        )
-
-
-        regions = (
-            get_article_regions(
-                cursor,
-                article_id
-            )
-        )
+        regions = all_regions[article_id]
 
 
         score = (
@@ -794,8 +811,9 @@ def search_articles(
 
         article = (
             build_article(
-                cursor,
                 row,
+                categories,
+                regions,
                 search_score=score
             )
         )
@@ -823,6 +841,90 @@ def search_articles(
 
 
 # ============================================================
+# PAGE DATA CACHE
+# ============================================================
+# Articles only change when the update workflow runs (every 3 hours),
+# so the browse list, filter options and daily brief are kept in memory
+# for a while. Most visits then never touch the database, which lets the
+# Neon compute stay asleep instead of using up the monthly CU-hours.
+
+PAGE_CACHE_SECONDS = 15 * 60
+
+_page_cache = {
+    "data": None,
+    "expires": 0.0
+}
+
+_page_cache_lock = threading.Lock()
+
+
+def format_brief_date(daily_brief):
+
+    if not daily_brief:
+        return daily_brief
+
+    try:
+        brief_date = datetime.strptime(
+            daily_brief["brief_date"],
+            "%Y-%m-%d"
+        )
+
+        daily_brief["display_date"] = (
+            f"{brief_date.day} "
+            f"{brief_date.strftime('%b %Y')}"
+        )
+
+    except (ValueError, TypeError):
+        daily_brief["display_date"] = (
+            daily_brief["brief_date"]
+        )
+
+    return daily_brief
+
+
+def get_page_data():
+    """Return (browse_articles, topics, regions, sources, daily_brief)."""
+
+    data = _page_cache["data"]
+
+    if data is not None and time.monotonic() < _page_cache["expires"]:
+        return data
+
+    # One request rebuilds the cache while any others arriving at the
+    # same moment wait for it, instead of all querying the database.
+    with _page_cache_lock:
+
+        data = _page_cache["data"]
+
+        if data is not None and time.monotonic() < _page_cache["expires"]:
+            return data
+
+        articles = get_browse_articles()
+
+        topics, regions, sources = get_filter_options()
+
+        daily_brief = format_brief_date(
+            get_latest_daily_brief()
+        )
+
+        data = (
+            articles,
+            topics,
+            regions,
+            sources,
+            daily_brief
+        )
+
+        _page_cache["data"] = data
+        _page_cache["expires"] = (
+            time.monotonic()
+            + PAGE_CACHE_SECONDS
+        )
+
+        return data
+
+
+# ============================================================
 # HOME
 # ============================================================
 
@@ -840,8 +942,16 @@ def home():
     )
 
 
-    if search_query:
+    (
+        browse_articles,
+        topics,
+        regions,
+        sources,
+        daily_brief
+    ) = get_page_data()
 
+
+    if search_query:
 
         articles = (
             search_articles(
@@ -849,45 +959,13 @@ def home():
             )
         )
 
-
         search_mode = True
-
 
     else:
 
-
-        articles = (
-            get_browse_articles()
-        )
-
+        articles = browse_articles
 
         search_mode = False
-
-
-    (
-        topics,
-        regions,
-        sources
-    ) = get_filter_options()
-
-    daily_brief = get_latest_daily_brief()
-
-    if daily_brief:
-        try:
-            brief_date = datetime.strptime(
-                daily_brief["brief_date"],
-                "%Y-%m-%d"
-            )
-
-            daily_brief["display_date"] = (
-                f"{brief_date.day} "
-                f"{brief_date.strftime('%b %Y')}"
-            )
-
-        except (ValueError, TypeError):
-            daily_brief["display_date"] = (
-                daily_brief["brief_date"]
-            )
 
 
     return render_template(
@@ -908,6 +986,26 @@ def home():
 
         daily_brief=daily_brief
     )
+
+# ============================================================
+# HEALTH CHECK
+# ============================================================
+# For uptime monitors that keep the Render service awake. It never
+# touches the database, so pinging it does not wake the Neon compute.
+
+@app.route("/healthz")
+@limiter.exempt
+def healthz():
+
+    return (
+        "ok",
+        200,
+        {
+            "Content-Type": "text/plain",
+            "Cache-Control": "no-store"
+        }
+    )
+
 
 # ============================================================
 # CALENDAR
