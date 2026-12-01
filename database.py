@@ -553,6 +553,111 @@ def get_unprocessed_region_articles():
     return rows
 
 
+# ============================================================
+# BATCHED WRITES FOR THE CLASSIFY AND REGION STEPS
+# ============================================================
+# The production database is a long way from the GitHub runner
+# (~200 ms per round trip). The per-row helpers further down open a
+# connection and commit for every single write, which made a few
+# hundred articles take most of an hour. These helpers work on one
+# shared connection and write a whole batch in a few statements. The
+# caller commits once per batch, so a batch is saved completely or
+# not at all.
+
+LABEL_TABLES = {
+    "categories": ("article_categories", "category_id"),
+    "regions": ("article_regions", "region_id"),
+}
+
+
+def _check_label_table(table):
+    if table not in LABEL_TABLES:
+        raise ValueError(f"Unknown label table: {table}")
+
+
+def get_label_ids(connection, table):
+    _check_label_table(table)
+
+    cursor = connection.cursor()
+    cursor.execute(f"SELECT id, name FROM {table}")
+    return {row[1]: row[0] for row in cursor.fetchall()}
+
+
+def ensure_label_id(connection, table, name, cache):
+    """Return the id for a category or region name, creating it once."""
+    if name in cache:
+        return cache[name]
+
+    _check_label_table(table)
+
+    cursor = connection.cursor()
+    cursor.execute(
+        f"INSERT OR IGNORE INTO {table} (name) VALUES (?)",
+        (name,),
+    )
+    cursor.execute(
+        f"SELECT id FROM {table} WHERE name = ?",
+        (name,),
+    )
+    cache[name] = cursor.fetchone()[0]
+    return cache[name]
+
+
+def save_article_labels(connection, table, rows):
+    """Upsert (article_id, label_id, score) rows in one statement."""
+    if not rows:
+        return
+
+    _check_label_table(table)
+    link_table, label_column = LABEL_TABLES[table]
+    placeholders = ", ".join(["(?, ?, ?)"] * len(rows))
+    params = [value for row in rows for value in row]
+
+    connection.cursor().execute(f"""
+        INSERT INTO {link_table} (article_id, {label_column}, score)
+        VALUES {placeholders}
+        ON CONFLICT (article_id, {label_column})
+        DO UPDATE SET score = excluded.score
+    """, params)
+
+
+def save_relevance_batch(connection, rows):
+    """Save (article_id, relevant, score) rows in one statement."""
+    if not rows:
+        return
+
+    placeholders = ", ".join(["(?, ?, ?)"] * len(rows))
+    params = [
+        value
+        for article_id, relevant, score in rows
+        for value in (article_id, 1 if relevant else 0, score)
+    ]
+
+    # The CTE form works in both PostgreSQL and SQLite 3.33+.
+    connection.cursor().execute(f"""
+        WITH v(id, relevant, score) AS (
+            VALUES {placeholders}
+        )
+        UPDATE articles
+        SET macro_relevant = v.relevant,
+            relevance_score = v.score
+        FROM v
+        WHERE articles.id = v.id
+    """, params)
+
+
+def mark_regions_processed(connection, article_ids):
+    if not article_ids:
+        return
+
+    placeholders = ", ".join(["?"] * len(article_ids))
+    connection.cursor().execute(f"""
+        UPDATE articles
+        SET region_processed = 1
+        WHERE id IN ({placeholders})
+    """, list(article_ids))
+
+
 def mark_region_processed(article_id):
     connection = connect_database()
     cursor = connection.cursor()
