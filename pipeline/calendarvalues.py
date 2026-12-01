@@ -3,7 +3,7 @@ import io
 import os
 import re
 import sqlite3
-from db import connect_database as shared_connect_database
+from storage.db import connect_database as shared_connect_database
 from datetime import datetime, timezone
 
 import requests

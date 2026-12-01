@@ -4,8 +4,16 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 
+# central_banks.yaml lives at the repo root, three levels up from
+# pipeline/collectors/centralbanks.py.
+REPO_ROOT = os.path.dirname(
+    os.path.dirname(
+        os.path.dirname(os.path.abspath(__file__))
+    )
+)
+
 CONFIG_PATH = os.path.join(
-    os.path.dirname(os.path.dirname(__file__)),
+    REPO_ROOT,
     "central_banks.yaml",
 )
 

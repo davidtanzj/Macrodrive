@@ -1,4 +1,4 @@
-from sources import SOURCES
+from pipeline.sources import SOURCES
 
 
 FAILURES = []

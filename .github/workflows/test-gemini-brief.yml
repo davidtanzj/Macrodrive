@@ -26,4 +26,4 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Generate test daily brief
-        run: python -u briefgenerator.py
+        run: python -u -m insights.briefgenerator

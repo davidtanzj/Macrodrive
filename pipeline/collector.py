@@ -1,16 +1,16 @@
 import re
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 
-from database import (
+from storage.database import (
     create_database,
     save_article,
     get_existing_article_urls
 )
 
-from sources import SOURCES
+from pipeline.sources import SOURCES
 
-from collectors import rss
-from collectors import worldbank
+from pipeline.collectors import rss
+from pipeline.collectors import worldbank
 
 
 

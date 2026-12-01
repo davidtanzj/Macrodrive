@@ -2,18 +2,18 @@ import time
 import requests
 import certifi
 
-from database import (
+from storage.database import (
     create_database,
     get_articles_without_text,
     save_article_text,
     update_article_access
 )
 
-from extractor import (
+from pipeline.extractor import (
     extract_article_text
 )
 
-from accessdetector import (
+from pipeline.accessdetector import (
     detect_access,
     get_source_default
 )

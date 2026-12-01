@@ -1,13 +1,13 @@
 import sqlite3
-from db import connect_database
+from storage.db import connect_database
 
-from classifier import classify_article
+from classification.classifier import classify_article
 
-from relevance import (
+from classification.relevance import (
     calculate_relevance
 )
 
-from database import (
+from storage.database import (
     create_database,
     clear_classifications,
     get_unclassified_articles,

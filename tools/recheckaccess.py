@@ -1,6 +1,6 @@
 import sqlite3
 
-from accessdetector import (
+from pipeline.accessdetector import (
     detect_access,
     get_source_default
 )
