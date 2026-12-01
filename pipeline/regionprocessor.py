@@ -1,8 +1,8 @@
-from db import connect_database
+from storage.db import connect_database
 
-from regiondetector import detect_regions
+from classification.regiondetector import detect_regions
 
-from database import (
+from storage.database import (
     create_database,
     clear_regions,
     get_unprocessed_region_articles,

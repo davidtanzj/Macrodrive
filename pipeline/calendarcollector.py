@@ -1,9 +1,9 @@
-from macrocalendar import (
+from storage.macrocalendar import (
     create_calendar_database,
     save_events,
 )
 
-from collectors import (
+from pipeline.collectors import (
     uscalendar,
     eurozonecalendar,
     centralbanks,

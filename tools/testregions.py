@@ -1,4 +1,4 @@
-from regiondetector import detect_regions
+from classification.regiondetector import detect_regions
 
 
 test_articles = [

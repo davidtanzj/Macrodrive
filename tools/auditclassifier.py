@@ -1,7 +1,7 @@
 import sqlite3
 
-from classifier import classify_article
-from relevance import calculate_relevance
+from classification.classifier import classify_article
+from classification.relevance import calculate_relevance
 
 
 DATABASE_NAME = "Macrodrive.db"

@@ -1,4 +1,4 @@
-from extractor import extract_article_text
+from pipeline.extractor import extract_article_text
 
 
 url = (

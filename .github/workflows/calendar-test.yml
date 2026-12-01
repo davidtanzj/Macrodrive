@@ -27,7 +27,7 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Update calendar schedule
-        run: python -u calendarcollector.py
+        run: python -u -m pipeline.calendarcollector
 
       - name: Update calendar values
-        run: python -u calendarvalues.py
+        run: python -u -m pipeline.calendarvalues

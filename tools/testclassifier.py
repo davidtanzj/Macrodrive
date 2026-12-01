@@ -1,5 +1,5 @@
-from classifier import classify_article
-from relevance import calculate_relevance
+from classification.classifier import classify_article
+from classification.relevance import calculate_relevance
 
 
 TEST_ARTICLES = [

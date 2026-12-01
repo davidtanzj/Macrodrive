@@ -25,4 +25,4 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Remove retired sources from production
-        run: python -u remove_sources.py
+        run: python -u -m pipeline.remove_sources

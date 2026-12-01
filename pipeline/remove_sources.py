@@ -1,4 +1,4 @@
-from db import connect_database
+from storage.db import connect_database
 
 SOURCES_TO_REMOVE = (
     "Econbrowser",

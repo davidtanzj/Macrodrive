@@ -25,4 +25,4 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Analyze last 24 hours
-        run: python -u trendengine.py
+        run: python -u -m insights.trendengine

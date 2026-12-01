@@ -7,27 +7,27 @@ from datetime import datetime
 PIPELINE = [
     (
         "Collecting articles",
-        "collector.py"
+        "pipeline.collector"
     ),
     (
         "Processing article text",
-        "textprocessor.py"
+        "pipeline.textprocessor"
     ),
     (
         "Classifying macro relevance and topics",
-        "processor.py"
+        "pipeline.processor"
     ),
     (
         "Detecting regions",
-        "regionprocessor.py"
+        "pipeline.regionprocessor"
     ),
     (
         "Updating US macro calendar schedule",
-        "calendarcollector.py"
+        "pipeline.calendarcollector"
     ),
     (
         "Updating released macro values",
-        "calendarvalues.py"
+        "pipeline.calendarvalues"
     ),
 ]
 
@@ -36,7 +36,7 @@ def run_step(
     step_number,
     total_steps,
     description,
-    filename
+    module
 ):
     print()
     print("=" * 72)
@@ -55,7 +55,8 @@ def run_step(
         [
             sys.executable,
             "-u",
-            filename
+            "-m",
+            module
         ]
     )
 
@@ -76,8 +77,8 @@ def run_step(
             f"{description}"
         )
         print(
-            f"File: "
-            f"{filename}"
+            f"Module: "
+            f"{module}"
         )
         print(
             f"Exit code: "
@@ -126,7 +127,7 @@ def run_update():
 
     for index, (
         description,
-        filename
+        module
     ) in enumerate(
         PIPELINE,
         start=1
@@ -135,7 +136,7 @@ def run_update():
             index,
             total_steps,
             description,
-            filename
+            module
         )
 
         if not success:

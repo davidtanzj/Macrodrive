@@ -8,12 +8,12 @@ from google.genai import errors
 from google.genai import types
 from pydantic import BaseModel, Field
 
-from trendengine import (
+from insights.trendengine import (
     analyze_trends,
     representative_articles,
 )
 
-from database import (
+from storage.database import (
     create_database,
     save_daily_brief,
 )

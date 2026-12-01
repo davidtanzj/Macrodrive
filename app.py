@@ -1,4 +1,4 @@
-from macrocalendar import (
+from storage.macrocalendar import (
     create_calendar_database,
     get_calendar_events,
     get_calendar_countries
@@ -8,7 +8,7 @@ import sqlite3
 import threading
 import time
 
-from db import connect_database, using_postgres
+from storage.db import connect_database, using_postgres
 import re
 
 from datetime import (
@@ -27,7 +27,7 @@ from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from urllib.parse import urlsplit
 
-from database import (
+from storage.database import (
     create_database,
     normalize_existing_dates,
     get_latest_daily_brief

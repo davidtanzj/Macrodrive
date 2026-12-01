@@ -1,8 +1,8 @@
 import json
 import sqlite3
-from db import connect_database
+from storage.db import connect_database
 
-from dateutils import normalize_date
+from storage.dateutils import normalize_date
 
 
 DATABASE_NAME = "Macrodrive.db"

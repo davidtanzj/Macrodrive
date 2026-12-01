@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 import yaml
 
-from collectors import centralbanks
+from pipeline.collectors import centralbanks
 
 
 FAILURES = []

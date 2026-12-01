@@ -25,7 +25,7 @@ jobs:
       - name: Check production database
         run: |
           python - <<'PY'
-          from db import connect_database
+          from storage.db import connect_database
 
           connection = connect_database()
           cursor = connection.cursor()

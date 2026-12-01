@@ -29,7 +29,7 @@ jobs:
       - name: Reset article classifications
         run: |
           python - <<'PY'
-          from db import connect_database
+          from storage.db import connect_database
 
           connection = connect_database()
           cursor = connection.cursor()
@@ -60,7 +60,7 @@ jobs:
           PY
 
       - name: Rebuild topic classifications
-        run: python -u processor.py
+        run: python -u -m pipeline.processor
 
       - name: Rebuild region classifications
-        run: python -u regionprocessor.py
+        run: python -u -m pipeline.regionprocessor

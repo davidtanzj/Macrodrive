@@ -1,7 +1,7 @@
 from collections import defaultdict
 from datetime import datetime, timezone, timedelta
 
-from db import connect_database
+from storage.db import connect_database
 
 
 LOOKBACK_HOURS = 24
