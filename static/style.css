@@ -1196,3 +1196,19 @@ a { color: inherit; }
     border: 0;
     background: transparent;
 }
+
+.show-more {
+    display: block;
+    margin: 20px auto;
+    padding: 12px 28px;
+    border: 1px solid #dfe3e6;
+    border-radius: 7px;
+    background: white;
+    color: #26333e;
+    font: inherit;
+    cursor: pointer;
+}
+
+.show-more:hover { background: #f3f5f6; }
+
+.show-more[hidden] { display: none; }

@@ -626,6 +626,16 @@
         {% endfor %}
 
 
+        <button
+            type="button"
+            class="show-more"
+            id="show-more"
+            hidden
+        >
+            Show more
+        </button>
+
+
         <!-- EMPTY STATE -->
 
         <div
@@ -938,12 +948,32 @@ function updateTimeButtons() {
 }
 
 
+document
+    .getElementById("show-more")
+    .addEventListener(
+        "click",
+        function () {
+            visibleLimit += PAGE_SIZE;
+            applyFilters(true);
+        }
+    );
+
+
 /* ==========================================================
    APPLY FILTERS
    ========================================================== */
 
 
-function applyFilters() {
+const PAGE_SIZE = 20;
+
+let visibleLimit = PAGE_SIZE;
+
+
+function applyFilters(keepLimit) {
+
+    if (keepLimit !== true) {
+        visibleLimit = PAGE_SIZE;
+    }
 
     const now =
         new Date();
@@ -1092,15 +1122,16 @@ function applyFilters() {
             timeMatch;
 
 
-        card.hidden =
-            !visible;
-
-
         if (visible) {
 
             visibleCount += 1;
 
         }
+
+
+        card.hidden =
+            !visible
+            || visibleCount > visibleLimit;
 
     }
 
@@ -1122,6 +1153,22 @@ function applyFilters() {
                     ? " article"
                     : " articles"
             );
+
+
+    /* SHOW MORE */
+
+    const showMore =
+        document.getElementById(
+            "show-more"
+        );
+
+    showMore.hidden =
+        visibleCount <= visibleLimit;
+
+    showMore.textContent =
+        "Show more ("
+        + (visibleCount - visibleLimit)
+        + " remaining)";
 
 
     /* EMPTY STATE */
